@@ -182,6 +182,19 @@ export async function PUT(request, { params }) {
       );
     }
 
+    if (
+      String(role.NamaRole).trim().toLowerCase() === "supervisor" &&
+      !Bagian?.trim()
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Bagian wajib dipilih untuk supervisor.",
+        },
+        { status: 400 },
+      );
+    }
+
     // =======================================
     // CEK USERNAME DUPLIKAT
     // =======================================

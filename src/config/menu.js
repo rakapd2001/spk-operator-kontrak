@@ -5,6 +5,7 @@ import {
   FactCheck,
   Recommend,
   Settings,
+  ShowChart,
 } from "@mui/icons-material";
 
 export const MENU_ITEMS = [
@@ -22,6 +23,12 @@ export const MENU_ITEMS = [
     roles: ["HC/HRD", "ADMIN"],
   },
   {
+    label: "Operator Performance",
+    path: "/operator-performance",
+    icon: ShowChart,
+    roles: ["HC/HRD", "ADMIN"],
+  },
+  {
     label: "Data User",
     path: "/data-user",
     icon: People,
@@ -36,17 +43,17 @@ export const MENU_ITEMS = [
   },
 
   {
-    label: "Input Penilaian",
-    path: "/input-penilaian",
+    label: "Daftar Penilaian",
+    path: "/list-penilaian",
     icon: FactCheck,
     roles: ["HC/HRD", "Supervisor", "ADMIN"],
   },
 
   {
-    label: "Hasil Penilaian",
+    label: "Hasil PSI",
     path: "/hasil-penilaian",
     icon: Assessment,
-    roles: ["HC/HRD", "Supervisor", "ADMIN"],
+    roles: ["HC/HRD", "Supervisor", "Manager Produksi", "ADMIN"],
   },
 
   {

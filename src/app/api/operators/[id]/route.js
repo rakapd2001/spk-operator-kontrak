@@ -150,6 +150,16 @@ export async function PUT(request, { params }) {
       );
     }
 
+    if (!Bagian?.trim()) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Bagian wajib dipilih.",
+        },
+        { status: 400 },
+      );
+    }
+
     if (TanggalMasuk && !isValidDate(TanggalMasuk)) {
       return NextResponse.json(
         {

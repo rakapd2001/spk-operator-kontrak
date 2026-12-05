@@ -25,6 +25,7 @@ import {
 import { Add, Delete, Edit, Refresh, People } from "@mui/icons-material";
 
 import { DataGrid, GridToolbar } from "@mui/x-data-grid";
+import { addDepartmentOutput } from "@/lib/operatorPerformance";
 
 import Swal from "sweetalert2";
 
@@ -38,6 +39,26 @@ const initialForm = {
   TanggalKontrakSelesai: "",
   StatusOperator: "Kontrak",
 };
+
+const BAGIAN_OPTIONS = [
+  "Cutting",
+  "Finishing",
+  "Finished Goods",
+  "Line 2 Jumbi",
+  "Line 3 Jumbi",
+  "Line 4 Jumbi",
+  "Line 5 Jumbi",
+  "Line 2 Kumitate",
+  "Line 3 Kumitate",
+  "Line 4 Kumitate",
+  "Line 5 Kumitate",
+  "Persiapan",
+  "Packing",
+  "Pocket",
+  "Press",
+  "Beruto",
+];
+
 const formatDate = (value) => {
   if (!value) return "-";
 
@@ -72,6 +93,80 @@ const formatLamaBekerja = (totalBulan) => {
 
   return `${sisaBulan} bulan`;
 };
+
+// Mengambil data produksi untuk mendapatkan total output dan periode berjalan.
+async function fetchOutputProduksi(signal) {
+  const response = await fetch("https://obor.trimas-sgi.com/outputProduksi", {
+    method: "GET",
+    cache: "no-store",
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error("Gagal mengambil data output produksi.");
+  }
+
+  const result = await response.json();
+
+  if (result?.status !== true || !Array.isArray(result.data)) {
+    throw new Error("Format data output produksi tidak valid.");
+  }
+
+  return {
+    bulan: Number(result.bulan),
+    tahun: Number(result.tahun),
+    data: result.data,
+  };
+}
+
+async function fetchOperatorData(signal) {
+  const [operatorResponse, productionOutput] = await Promise.all([
+    fetch("/api/operators", {
+      cache: "no-store",
+      signal,
+    }).then(async (response) => {
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Gagal mengambil data operator.");
+      }
+
+      if (!Array.isArray(result.data)) {
+        throw new Error("Format data operator tidak valid.");
+      }
+
+      return {
+        operators: result.data,
+        productionOutput: Array.isArray(result.productionOutput)
+          ? result.productionOutput
+          : [],
+        outputPeriod: result.outputPeriod || null,
+      };
+    }),
+    fetchOutputProduksi(signal).catch((outputError) => {
+      if (signal?.aborted) throw outputError;
+
+      console.warn("DIRECT OUTPUT FETCH FAILED:", outputError);
+      return null;
+    }),
+  ]);
+
+  const fallbackProductionOutput =
+    operatorResponse.outputPeriod &&
+    Array.isArray(operatorResponse.productionOutput)
+      ? {
+          bulan: Number(operatorResponse.outputPeriod.bulan),
+          tahun: Number(operatorResponse.outputPeriod.tahun),
+          data: operatorResponse.productionOutput,
+        }
+      : null;
+
+  return addDepartmentOutput(
+    operatorResponse.operators,
+    (productionOutput || fallbackProductionOutput)?.data || [],
+  );
+}
+
 export default function DataOperatorPage() {
   const [operators, setOperators] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -92,21 +187,11 @@ export default function DataOperatorPage() {
   // =====================================================
 
   const fetchOperators = async () => {
+    setLoading(true);
+
     try {
-      setLoading(true);
       setError("");
-
-      const response = await fetch("/api/operators", {
-        cache: "no-store",
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(result.message || "Gagal mengambil data operator.");
-      }
-
-      setOperators(Array.isArray(result.data) ? result.data : []);
+      setOperators(await fetchOperatorData());
     } catch (error) {
       console.error(error);
 
@@ -119,7 +204,27 @@ export default function DataOperatorPage() {
   };
 
   useEffect(() => {
-    fetchOperators();
+    const controller = new AbortController();
+
+    fetchOperatorData(controller.signal)
+      .then((data) => {
+        setError("");
+        setOperators(data);
+      })
+      .catch((error) => {
+        if (error.name === "AbortError") return;
+
+        console.error(error);
+        setOperators([]);
+        setError(error.message || "Gagal mengambil data operator.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+
+    return () => controller.abort();
   }, []);
 
   // =====================================================
@@ -192,6 +297,16 @@ export default function DataOperatorPage() {
         icon: "warning",
         title: "Data belum lengkap",
         text: "NIK dan nama operator wajib diisi.",
+      });
+
+      return;
+    }
+
+    if (!form.Bagian) {
+      Swal.fire({
+        icon: "warning",
+        title: "Data belum lengkap",
+        text: "Bagian wajib dipilih.",
       });
 
       return;
@@ -408,6 +523,36 @@ export default function DataOperatorPage() {
           }}
         />
       ),
+    },
+
+    {
+      field: "OutputBagian",
+      headerName: "Output Bagian",
+      minWidth: 130,
+      flex: 0.8,
+      renderCell: (params) => {
+        const output = Number(params.value);
+
+        if (params.value == null || !Number.isFinite(output)) {
+          return (
+            <Typography variant="body2" color="text.secondary">
+              -
+            </Typography>
+          );
+        }
+
+        return (
+          <Chip
+            label={output.toLocaleString("id-ID", {
+              maximumFractionDigits: 2,
+            })}
+            size="small"
+            color="primary"
+            variant="outlined"
+            sx={{ fontWeight: 700 }}
+          />
+        );
+      },
     },
 
     {
@@ -730,13 +875,20 @@ export default function DataOperatorPage() {
 
               {/* Bagian */}
               <TextField
+                select
                 label="Bagian"
                 name="Bagian"
                 value={form.Bagian}
                 onChange={handleChange}
                 fullWidth
-                placeholder="Contoh: Produksi"
-              />
+              >
+                <MenuItem value="">Pilih bagian</MenuItem>
+                {BAGIAN_OPTIONS.map((bagian) => (
+                  <MenuItem key={bagian} value={bagian}>
+                    {bagian}
+                  </MenuItem>
+                ))}
+              </TextField>
 
               {/* Tanggal Masuk */}
               <TextField

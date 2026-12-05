@@ -6,6 +6,7 @@ export async function GET(request) {
     const { searchParams } = new URL(request.url);
     const periode = searchParams.get("periode");
     const check = searchParams.get("check");
+    const list = searchParams.get("list");
     const IdOperator = Number(searchParams.get("IdOperator"));
 
     if (check === "true") {
@@ -50,6 +51,7 @@ export async function GET(request) {
       const existingPenilaian = await prisma.Penilaian.findFirst({
         where: {
           IdOperator,
+          ...(periode ? { Periode: periode } : {}),
         },
         orderBy: {
           IdPenilaian: "desc",
@@ -101,15 +103,81 @@ export async function GET(request) {
           : "Operator belum memiliki data penilaian.",
       });
     }
+
+    if (list === "true") {
+      const [penilaian, operators, users] = await Promise.all([
+        prisma.penilaian.findMany({
+          orderBy: [{ TanggalPenilaian: "desc" }, { IdPenilaian: "desc" }],
+        }),
+        prisma.operator.findMany({
+          select: {
+            IdOperator: true,
+            NIK: true,
+            NamaOperator: true,
+            Bagian: true,
+          },
+        }),
+        prisma.users.findMany({
+          select: {
+            IdUser: true,
+            NamaLengkap: true,
+          },
+        }),
+      ]);
+
+      const supervisorMap = new Map(users.map((user) => [user.IdUser, user]));
+      const penilaianByOperator = new Map();
+
+      for (const item of penilaian) {
+        if (
+          !penilaianByOperator.has(item.IdOperator) &&
+          (!periode || item.Periode === periode)
+        ) {
+          penilaianByOperator.set(item.IdOperator, item);
+        }
+      }
+
+      const result = operators.map((operator) => {
+        const penilaianData = penilaianByOperator.get(operator.IdOperator);
+
+        return {
+          IdPenilaian:
+            penilaianData?.IdPenilaian ?? `operator-${operator.IdOperator}`,
+          IdOperator: operator.IdOperator,
+          TanggalPenilaian: penilaianData?.TanggalPenilaian ?? null,
+          Periode: penilaianData?.Periode ?? periode ?? null,
+          StatusPenilaian: penilaianData?.StatusPenilaian ?? null,
+          SudahDinilai: Boolean(penilaianData),
+          Operator: operator,
+          Supervisor: penilaianData
+            ? supervisorMap.get(penilaianData.IdSupervisor) || null
+            : null,
+        };
+      });
+
+      return NextResponse.json({
+        success: true,
+        message:
+          result.length === 0
+            ? "Belum terdapat data penilaian."
+            : "Data penilaian berhasil diambil.",
+        total: result.length,
+        periods: [...new Set(penilaian.map((item) => item.Periode))].sort(
+          (a, b) => String(b).localeCompare(String(a), "id"),
+        ),
+        data: result,
+      });
+    }
+
     const [hasilPSI, penilaian, operator, users] = await Promise.all([
-      prisma.HasilPSI.findMany({
+      prisma.hasilPSI.findMany({
         orderBy: {
           Ranking: "asc",
         },
       }),
-      prisma.Penilaian.findMany(),
-      prisma.Operator.findMany(),
-      prisma.Users.findMany({
+      prisma.penilaian.findMany(),
+      prisma.operator.findMany(),
+      prisma.users.findMany({
         select: {
           IdUser: true,
           NamaLengkap: true,
@@ -162,6 +230,14 @@ export async function GET(request) {
           Ranking: item.Ranking,
 
           Rekomendasi: item.Rekomendasi,
+
+          HasilPSI: {
+            NilaiPSI: Number(item.NilaiPSI),
+            Ranking: item.Ranking,
+            Rekomendasi: item.Rekomendasi,
+            KeputusanManager: item.KeputusanManager,
+            TanggalPerhitungan: item.TanggalPerhitungan,
+          },
 
           TanggalPerhitungan: item.TanggalPerhitungan,
 
@@ -298,6 +374,7 @@ export async function POST(request) {
     const existingPenilaian = await prisma.Penilaian.findFirst({
       where: {
         IdOperator: idOperator,
+        Periode: periodeValue,
       },
       orderBy: {
         IdPenilaian: "desc",
@@ -308,7 +385,8 @@ export async function POST(request) {
       return NextResponse.json(
         {
           success: false,
-          message: "Operator ini sudah pernah dinilai.",
+          message:
+            "Operator ini sudah memiliki penilaian pada periode tersebut.",
         },
         {
           status: 409,

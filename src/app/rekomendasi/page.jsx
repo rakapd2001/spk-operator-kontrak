@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Box,
@@ -137,6 +137,8 @@ function CustomToolbar() {
 export default function RekomendasiPage() {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [processingPsi, setProcessingPsi] = useState(false);
 
   const [search, setSearch] = useState("");
   const [periode, setPeriode] = useState("SEMUA");
@@ -149,7 +151,7 @@ export default function RekomendasiPage() {
   // LOAD DATA
   // ====================================================
 
-  const loadData = async (showAlert = false) => {
+  const loadData = useCallback(async (showAlert = false) => {
     try {
       setLoading(true);
 
@@ -188,11 +190,73 @@ export default function RekomendasiPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadData();
+    const timer = setTimeout(() => {
+      void loadData();
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [loadData]);
+
+  useEffect(() => {
+    const loadCurrentUser = async () => {
+      try {
+        const response = await fetch("/api/auth/me", { cache: "no-store" });
+        const result = await response.json();
+
+        if (response.ok && result.success) {
+          setCurrentUser(result.data);
+        }
+      } catch (error) {
+        console.error("LOAD CURRENT USER ERROR:", error);
+      }
+    };
+
+    loadCurrentUser();
   }, []);
+
+  const isManagerProduksi =
+    String(currentUser?.Role || "")
+      .trim()
+      .toLowerCase() === "Manager Produksi";
+
+  async function handleProcessPsi() {
+    try {
+      setProcessingPsi(true);
+
+      const response = await fetch("/api/psi/process", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Gagal menjalankan proses PSI.");
+      }
+
+      await Swal.fire({
+        icon: "success",
+        title: "Berhasil",
+        text: "Perhitungan PSI berhasil dilakukan.",
+        confirmButtonText: "OK",
+      });
+
+      await loadData(true);
+    } catch (error) {
+      Swal.fire({
+        icon: "error",
+        title: "Gagal",
+        text: error.message || "Gagal menjalankan proses PSI.",
+      });
+    } finally {
+      setProcessingPsi(false);
+    }
+  }
 
   // ====================================================
   // PERIODE
@@ -656,22 +720,39 @@ export default function RekomendasiPage() {
                 </Box>
               </Stack>
 
-              <Button
-                variant="contained"
-                startIcon={<RefreshIcon />}
-                onClick={() => loadData(true)}
-                disabled={loading}
-                sx={{
-                  backgroundColor: "white",
-                  color: "#1d4ed8",
-                  fontWeight: 700,
-                  "&:hover": {
-                    backgroundColor: "#f8fafc",
-                  },
-                }}
-              >
-                Refresh
-              </Button>
+              <Stack direction="row" spacing={1.5} alignItems="center">
+                {isManagerProduksi && (
+                  <Button
+                    variant="contained"
+                    color="warning"
+                    startIcon={<AssessmentIcon />}
+                    onClick={handleProcessPsi}
+                    disabled={processingPsi || loading}
+                    sx={{
+                      fontWeight: 700,
+                    }}
+                  >
+                    {processingPsi ? "Memproses..." : "Proses PSI"}
+                  </Button>
+                )}
+
+                <Button
+                  variant="contained"
+                  startIcon={<RefreshIcon />}
+                  onClick={() => loadData(true)}
+                  disabled={loading}
+                  sx={{
+                    backgroundColor: "white",
+                    color: "#1d4ed8",
+                    fontWeight: 700,
+                    "&:hover": {
+                      backgroundColor: "#f8fafc",
+                    },
+                  }}
+                >
+                  Refresh
+                </Button>
+              </Stack>
             </Stack>
           </CardContent>
         </Card>

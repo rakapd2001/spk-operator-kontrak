@@ -36,6 +36,25 @@ import {
 
 import Swal from "sweetalert2";
 
+const BAGIAN_OPTIONS = [
+  "Cutting",
+  "Finishing",
+  "Finished Goods",
+  "Line 2 Jumbi",
+  "Line 3 Jumbi",
+  "Line 4 Jumbi",
+  "Line 5 Jumbi",
+  "Line 2 Kumitate",
+  "Line 3 Kumitate",
+  "Line 4 Kumitate",
+  "Line 5 Kumitate",
+  "Persiapan",
+  "Packing",
+  "Pocket",
+  "Press",
+  "Beruto",
+];
+
 export default function DataUserPage() {
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
@@ -55,8 +74,17 @@ export default function DataUserPage() {
     Username: "",
     Password: "",
     IdRole: "",
+    Bagian: "",
     StatusAktif: true,
   });
+
+  const selectedRole = roles.find(
+    (role) => Number(role.IdRole) === Number(formData.IdRole),
+  );
+  const isSupervisor =
+    String(selectedRole?.NamaRole || "")
+      .trim()
+      .toLowerCase() === "supervisor";
 
   // =========================================================
   // SWEET ALERT HELPER
@@ -178,6 +206,7 @@ export default function DataUserPage() {
       Username: "",
       Password: "",
       IdRole: roles.length > 0 ? roles[0].IdRole : "",
+      Bagian: "",
       StatusAktif: true,
     });
 
@@ -198,6 +227,7 @@ export default function DataUserPage() {
       Username: user.Username || "",
       Password: "",
       IdRole: user.IdRole || "",
+      Bagian: user.Bagian || "",
       StatusAktif:
         user.StatusAktif !== undefined ? Boolean(user.StatusAktif) : true,
     });
@@ -215,6 +245,7 @@ export default function DataUserPage() {
     setFormData((prev) => ({
       ...prev,
       [name]: value,
+      ...(name === "IdRole" ? { Bagian: prev.Bagian } : {}),
     }));
   };
 
@@ -235,6 +266,11 @@ export default function DataUserPage() {
 
     if (!formData.IdRole) {
       showError("Role wajib dipilih.");
+      return false;
+    }
+
+    if (isSupervisor && !formData.Bagian) {
+      showError("Bagian wajib dipilih untuk supervisor.");
       return false;
     }
 
@@ -300,6 +336,15 @@ export default function DataUserPage() {
       return;
     }
 
+    if (isSupervisor && !formData.Bagian) {
+      Swal.fire({
+        icon: "warning",
+        title: "Data belum lengkap",
+        text: "Bagian wajib dipilih untuk supervisor.",
+      });
+      return;
+    }
+
     if (dialogMode === "add" && !formData.Password.trim()) {
       Swal.fire({
         icon: "warning",
@@ -336,6 +381,7 @@ export default function DataUserPage() {
         NamaLengkap: formData.NamaLengkap.trim(),
         Username: formData.Username.trim(),
         StatusAktif: Boolean(formData.StatusAktif),
+        Bagian: isSupervisor ? formData.Bagian : null,
       };
 
       // Password hanya dikirim jika ada
@@ -381,6 +427,7 @@ export default function DataUserPage() {
         Username: "",
         Password: "",
         IdRole: "",
+        Bagian: "",
         StatusAktif: true,
       });
 
@@ -918,6 +965,26 @@ export default function DataUserPage() {
                 ))}
               </Select>
             </FormControl>
+
+            {isSupervisor && (
+              <TextField
+                select
+                label="Bagian"
+                name="Bagian"
+                value={formData.Bagian}
+                onChange={handleChange}
+                fullWidth
+                required
+                disabled={saving}
+              >
+                <MenuItem value="">Pilih bagian</MenuItem>
+                {BAGIAN_OPTIONS.map((bagian) => (
+                  <MenuItem key={bagian} value={bagian}>
+                    {bagian}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
 
             {/* Status */}
 

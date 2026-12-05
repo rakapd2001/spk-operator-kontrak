@@ -120,7 +120,43 @@ model HasilPSI {
 
   Rekomendasi String @db.VarChar(50)
 
+  KeputusanManager String? @db.VarChar(50)
+
   TanggalPerhitungan DateTime @default(now())
 
   @@map("HasilPSI")
+}
+
+model OperatorHistory {
+  ID_HISTORY           Int       @id @default(autoincrement())
+  ID_OPERATOR          Int
+  STATUS_LAMA          String?   @db.VarChar(30)
+  STATUS_BARU          String    @db.VarChar(30)
+  KEPUTUSAN            String    @db.VarChar(50)
+  TANGGAL_KEPUTUSAN    DateTime?
+  CREATED_BY           String?
+  CREATED_AT           DateTime  @default(now())
+  TANGGAL_KONTRAK_LAMA DateTime?
+  TANGGAL_KONTRAK_BARU DateTime?
+
+  @@map("OperatorHistory")
+}
+
+model OperatorPerformance {
+  idPerformance         Int      @id @default(autoincrement())
+  idOperator            Int
+  periodeBulan          Int      @db.TinyInt
+  periodeTahun          Int      @db.SmallInt
+  totalHadir            Int
+  totalAlpa             Int
+  totalIzin             Int
+  totalSakit            Int
+  persentaseKehadiran   Decimal  @db.Decimal(5, 2)
+  totalOutput           Int
+  targetOutput          Int
+  persentaseOutput      Decimal  @db.Decimal(5, 2)
+  createdAt             DateTime @default(now()) @db.DateTime
+  updatedAt             DateTime @updatedAt @db.DateTime
+
+  @@map("OperatorPerformance")
 }

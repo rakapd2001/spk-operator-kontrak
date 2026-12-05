@@ -136,7 +136,7 @@ export default function LoginPage() {
               karyawan tetap.
             </Typography>
 
-            <Box
+            {/* <Box
               sx={{
                 mt: 4,
                 width: 120,
@@ -151,7 +151,7 @@ export default function LoginPage() {
               }}
             >
               PT
-            </Box>
+            </Box> */}
           </Box>
 
           {/* =================================================

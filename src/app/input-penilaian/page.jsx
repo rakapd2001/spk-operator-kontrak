@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import AppShell from "@/components/AppShell";
 
 import {
@@ -24,7 +25,7 @@ import {
   Typography,
 } from "@mui/material";
 
-import { Assessment, CheckCircle, Save } from "@mui/icons-material";
+import { ArrowBack, Assessment, CheckCircle, Save } from "@mui/icons-material";
 import Swal from "sweetalert2";
 
 export default function InputPenilaianPage() {
@@ -120,6 +121,27 @@ export default function InputPenilaianPage() {
       setCriteria(criteriaJson.data || []);
       setUsers(filteredSupervisors);
 
+      const searchParams = new URLSearchParams(window.location.search);
+      const requestedOperatorId = Number(searchParams.get("IdOperator"));
+      const requestedPeriod = searchParams.get("Periode");
+      const requestedOperator = filteredOperators.find(
+        (operator) => Number(operator.IdOperator) === requestedOperatorId,
+      );
+
+      if (requestedOperator) {
+        setForm((previous) => ({
+          ...previous,
+          IdOperator: String(requestedOperatorId),
+          ...(requestedPeriod ? { Periode: requestedPeriod } : {}),
+        }));
+
+        void checkOperatorEvaluation(
+          requestedOperatorId,
+          requestedPeriod || getCurrentPeriod(),
+          requestedOperator,
+        );
+      }
+
       if (loggedUser?.IdUser) {
         setForm((prev) => ({
           ...prev,
@@ -137,7 +159,11 @@ export default function InputPenilaianPage() {
     }
   }
 
-  async function checkOperatorEvaluation(operatorId) {
+  async function checkOperatorEvaluation(
+    operatorId,
+    selectedPeriod = form.Periode,
+    selectedOperatorOverride = null,
+  ) {
     if (!operatorId) {
       setAlreadyEvaluated(false);
       setCanEvaluate(true);
@@ -145,9 +171,11 @@ export default function InputPenilaianPage() {
       return;
     }
 
-    const selectedOperator = operators.find(
-      (operator) => Number(operator.IdOperator) === Number(operatorId),
-    );
+    const selectedOperator =
+      selectedOperatorOverride ||
+      operators.find(
+        (operator) => Number(operator.IdOperator) === Number(operatorId),
+      );
 
     if (selectedOperator) {
       setSelectedOperatorInfo({
@@ -166,7 +194,7 @@ export default function InputPenilaianPage() {
 
     try {
       const response = await fetch(
-        `/api/penilaian?check=true&IdOperator=${operatorId}`,
+        `/api/penilaian?check=true&IdOperator=${operatorId}&periode=${encodeURIComponent(selectedPeriod || "")}`,
       );
 
       const result = await response.json();
@@ -184,7 +212,7 @@ export default function InputPenilaianPage() {
         Swal.fire({
           icon: "warning",
           title: "Peringatan",
-          text: "Operator ini sudah memiliki data penilaian",
+          text: "Operator ini sudah memiliki data penilaian pada periode tersebut.",
           confirmButtonText: "OK",
         });
 
@@ -217,6 +245,22 @@ export default function InputPenilaianPage() {
       });
     } finally {
       setCheckingOperator(false);
+    }
+  }
+
+  function handlePeriodChange(nextPeriod) {
+    setForm((previous) => ({
+      ...previous,
+      Periode: nextPeriod,
+    }));
+
+    setErrors((previous) => ({
+      ...previous,
+      Periode: "",
+    }));
+
+    if (form.IdOperator) {
+      void checkOperatorEvaluation(form.IdOperator, nextPeriod);
     }
   }
 
@@ -484,16 +528,23 @@ export default function InputPenilaianPage() {
                 </Box>
               </Stack>
 
-              <Chip
-                icon={<CheckCircle />}
-                label={`${progress}% selesai`}
-                sx={{
-                  color: "#fff",
-                  bgcolor: "rgba(255,255,255,0.15)",
-                  border: "1px solid rgba(255,255,255,0.15)",
-                  flexShrink: 0,
-                }}
-              />
+              <Stack
+                direction="row"
+                spacing={1}
+                alignItems="center"
+                flexWrap="wrap"
+              >
+                <Chip
+                  icon={<CheckCircle />}
+                  label={`${progress}% selesai`}
+                  sx={{
+                    color: "#fff",
+                    bgcolor: "rgba(255,255,255,0.15)",
+                    border: "1px solid rgba(255,255,255,0.15)",
+                    flexShrink: 0,
+                  }}
+                />
+              </Stack>
             </Stack>
           </CardContent>
         </Card>
@@ -512,6 +563,20 @@ export default function InputPenilaianPage() {
               },
             }}
           >
+            <Button
+              component={Link}
+              href="/list-penilaian"
+              startIcon={<ArrowBack />}
+              color="primary"
+              variant="contained"
+              sx={{
+                mb: 1,
+                textTransform: "none",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Kembali ke Daftar
+            </Button>
             <Typography
               variant="h6"
               fontWeight={700}
@@ -633,15 +698,7 @@ export default function InputPenilaianPage() {
                         const selectedMonth = event.target.value;
                         const selectedYear = getPeriodYear(form.Periode);
 
-                        setForm((prev) => ({
-                          ...prev,
-                          Periode: `${selectedMonth} ${selectedYear}`,
-                        }));
-
-                        setErrors((prev) => ({
-                          ...prev,
-                          Periode: "",
-                        }));
+                        handlePeriodChange(`${selectedMonth} ${selectedYear}`);
                       }}
                     >
                       {MONTH_OPTIONS.map((month) => (
@@ -661,18 +718,10 @@ export default function InputPenilaianPage() {
                         const selectedYear = event.target.value;
                         const selectedMonth = getPeriodMonth(form.Periode);
 
-                        setForm((prev) => ({
-                          ...prev,
-                          Periode: `${selectedMonth} ${selectedYear}`,
-                        }));
-
-                        setErrors((prev) => ({
-                          ...prev,
-                          Periode: "",
-                        }));
+                        handlePeriodChange(`${selectedMonth} ${selectedYear}`);
                       }}
                     >
-                      {getYearOptions().map((year) => (
+                      {getYearOptions(form.Periode).map((year) => (
                         <MenuItem key={year} value={String(year)}>
                           {year}
                         </MenuItem>
@@ -985,9 +1034,16 @@ const MONTH_OPTIONS = [
   "Desember",
 ];
 
-function getYearOptions() {
+function getYearOptions(selectedPeriod) {
   const currentYear = new Date().getFullYear();
-  return Array.from({ length: 6 }, (_, index) => currentYear - 2 + index);
+  const years = Array.from({ length: 6 }, (_, index) => currentYear - 2 + index);
+  const selectedYear = Number(getPeriodYear(selectedPeriod));
+
+  if (Number.isInteger(selectedYear) && !years.includes(selectedYear)) {
+    years.push(selectedYear);
+  }
+
+  return years.sort((a, b) => a - b);
 }
 
 function getPeriodParts(periodValue) {

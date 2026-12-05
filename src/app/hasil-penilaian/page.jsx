@@ -24,6 +24,7 @@ import {
   Paper,
   Select,
   Stack,
+  TextField,
   Tooltip,
   Typography,
 } from "@mui/material";
@@ -101,9 +102,32 @@ export default function HasilPenilaianPage() {
   const [periode, setPeriode] = useState("");
   const [selected, setSelected] = useState(null);
   const [openDetail, setOpenDetail] = useState(false);
+  const [keputusanManager, setKeputusanManager] = useState("");
+  const [tanggalKontrakMulai, setTanggalKontrakMulai] = useState("");
+  const [tanggalKontrakSelesai, setTanggalKontrakSelesai] = useState("");
+  const [savingDecision, setSavingDecision] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [processingPsi, setProcessingPsi] = useState(false);
 
   const [pageSize, setPageSize] = useState(5);
   const [gridHeight, setGridHeight] = useState(100);
+
+  useEffect(() => {
+    const loadCurrentUser = async () => {
+      try {
+        const response = await fetch("/api/auth/me", { cache: "no-store" });
+        const result = await response.json();
+
+        if (response.ok && result.success) {
+          setCurrentUser(result.data);
+        }
+      } catch (error) {
+        console.error("LOAD CURRENT USER ERROR:", error);
+      }
+    };
+
+    loadCurrentUser();
+  }, []);
   // ============================================================
   // LOAD DATA
   // ============================================================
@@ -174,6 +198,113 @@ export default function HasilPenilaianPage() {
     loadData();
   }, [loadData]);
 
+  const isManagerProduksi =
+    String(currentUser?.Role || "")
+      .trim()
+      .toLowerCase() === "manager produksi";
+
+  const canSaveDecision = ["manager produksi", "hc/hrd"].includes(
+    String(currentUser?.Role || "")
+      .trim()
+      .toLowerCase(),
+  );
+
+  async function handleSaveDecision() {
+    try {
+      if (
+        keputusanManager === "PERPANJANG" &&
+        (!tanggalKontrakMulai ||
+          !tanggalKontrakSelesai ||
+          tanggalKontrakMulai > tanggalKontrakSelesai)
+      ) {
+        await Swal.fire({
+          icon: "warning",
+          title: "Tanggal kontrak belum valid",
+          text: "Isi tanggal kontrak awal dan akhir dengan rentang yang valid.",
+        });
+        return;
+      }
+
+      setSavingDecision(true);
+
+      const response = await fetch("/api/psi/decision", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          idPenilaian: selected?.IdPenilaian,
+          keputusan: keputusanManager,
+          ...(keputusanManager === "PERPANJANG" && {
+            tanggalKontrakMulai,
+            tanggalKontrakSelesai,
+          }),
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Gagal menyimpan keputusan.");
+      }
+
+      await Swal.fire({
+        icon: "success",
+        title: "Berhasil",
+        text: "Keputusan berhasil disimpan",
+      });
+
+      await loadData();
+      handleCloseDetail();
+    } catch (error) {
+      console.error("SAVE DECISION ERROR:", error);
+
+      Swal.fire({
+        icon: "error",
+        title: "Gagal",
+        text: error.message || "Gagal menyimpan keputusan.",
+      });
+    } finally {
+      setSavingDecision(false);
+    }
+  }
+
+  async function handleProcessPsi() {
+    try {
+      setProcessingPsi(true);
+
+      const response = await fetch("/api/psi/process", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Gagal menjalankan proses PSI.");
+      }
+
+      await Swal.fire({
+        icon: "success",
+        title: "Berhasil",
+        text: "Perhitungan PSI berhasil dilakukan",
+        confirmButtonText: "OK",
+      });
+
+      await loadData();
+    } catch (error) {
+      Swal.fire({
+        icon: "error",
+        title: "Gagal",
+        text: error.message || "Gagal menjalankan proses PSI.",
+      });
+    } finally {
+      setProcessingPsi(false);
+    }
+  }
+
   // ============================================================
   // DAFTAR PERIODE
   // ============================================================
@@ -234,12 +365,18 @@ export default function HasilPenilaianPage() {
 
   const handleDetail = (row) => {
     setSelected(row);
+    setKeputusanManager(row.HasilPSI?.KeputusanManager || "");
+    setTanggalKontrakMulai("");
+    setTanggalKontrakSelesai("");
     setOpenDetail(true);
   };
 
   const handleCloseDetail = () => {
     setOpenDetail(false);
     setSelected(null);
+    setKeputusanManager("");
+    setTanggalKontrakMulai("");
+    setTanggalKontrakSelesai("");
   };
 
   // ============================================================
@@ -623,7 +760,7 @@ export default function HasilPenilaianPage() {
             <Button
               variant="outlined"
               startIcon={loading ? <CircularProgress size={18} /> : <Refresh />}
-              onClick={loadData}
+              onClick={() => loadData()}
               disabled={loading}
               sx={{
                 minHeight: 40,
@@ -631,6 +768,28 @@ export default function HasilPenilaianPage() {
             >
               Refresh
             </Button>
+
+            {isManagerProduksi && (
+              <Button
+                variant="contained"
+                color="secondary"
+                startIcon={
+                  processingPsi ? (
+                    <CircularProgress size={18} color="inherit" />
+                  ) : (
+                    <WorkspacePremium />
+                  )
+                }
+                onClick={handleProcessPsi}
+                disabled={loading || processingPsi}
+                sx={{
+                  minHeight: 40,
+                  fontWeight: 700,
+                }}
+              >
+                PROSES PSI
+              </Button>
+            )}
           </Stack>
         </Paper>
 
@@ -741,8 +900,8 @@ export default function HasilPenilaianPage() {
                 mt: 0.3,
               }}
             >
-              Menampilkan nilai PSI dan ranking operator. Keputusan atau
-              rekomendasi tersedia pada menu Rekomendasi Keputusan.
+              Menampilkan hasil penilaian operator berdasarkan perhitungan
+              metode PSI beserta keputusan akhir Manager Produksi.
             </Typography>
           </Box>
 
@@ -761,6 +920,7 @@ export default function HasilPenilaianPage() {
               columns={columns}
               getRowId={(row) => row.IdPenilaian}
               autoHeight
+              showToolbar
               loading={loading}
               disableRowSelectionOnClick
               hideFooterSelectedRowCount
@@ -968,6 +1128,176 @@ export default function HasilPenilaianPage() {
                 </Grid>
 
                 {/* ==========================================
+                    HASIL PSI
+                ========================================== */}
+
+                <Card variant="outlined" sx={{ borderRadius: 2 }}>
+                  <CardContent>
+                    <Typography variant="h6" fontWeight={800} sx={{ mb: 1.5 }}>
+                      HASIL PSI
+                    </Typography>
+
+                    <Grid container spacing={2}>
+                      <Grid size={{ xs: 12, sm: 4 }}>
+                        <InfoCard
+                          label="Nilai PSI"
+                          value={formatPSI(
+                            selected.HasilPSI?.NilaiPSI ?? selected.NilaiPSI,
+                          )}
+                        />
+                      </Grid>
+
+                      <Grid size={{ xs: 12, sm: 4 }}>
+                        <InfoCard
+                          label="Ranking"
+                          value={`#${selected.HasilPSI?.Ranking ?? selected.Ranking ?? "-"}`}
+                        />
+                      </Grid>
+
+                      <Grid size={{ xs: 12, sm: 4 }}>
+                        <InfoCard
+                          label="Rekomendasi Sistem"
+                          value={
+                            selected.HasilPSI?.Rekomendasi ||
+                            selected.Rekomendasi ||
+                            "-"
+                          }
+                        />
+                      </Grid>
+                    </Grid>
+                  </CardContent>
+                </Card>
+
+                {/* ==========================================
+                    KEPUTUSAN MANAGER
+                ========================================== */}
+
+                <Card variant="outlined" sx={{ borderRadius: 2 }}>
+                  <CardContent>
+                    <Stack spacing={2}>
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        alignItems="center"
+                        justifyContent="space-between"
+                      >
+                        <Typography variant="h6" fontWeight={800}>
+                          KEPUTUSAN MANAGER
+                        </Typography>
+
+                        {selected.HasilPSI?.KeputusanManager && (
+                          <Chip
+                            label={selected.HasilPSI.KeputusanManager}
+                            color={
+                              {
+                                PERPANJANG: "warning",
+                                TETAP: "success",
+                                PUTUS: "error",
+                              }[selected.HasilPSI.KeputusanManager] || "default"
+                            }
+                            size="small"
+                          />
+                        )}
+                      </Stack>
+
+                      <FormControl
+                        fullWidth
+                        disabled={!canSaveDecision || savingDecision}
+                      >
+                        <InputLabel id="keputusan-manager-label">
+                          Keputusan Manager
+                        </InputLabel>
+                        <Select
+                          labelId="keputusan-manager-label"
+                          label="Keputusan Manager"
+                          value={keputusanManager}
+                          onChange={(event) =>
+                            setKeputusanManager(event.target.value)
+                          }
+                        >
+                          <MenuItem value="PERPANJANG">
+                            Perpanjang Kontrak
+                          </MenuItem>
+                          <MenuItem value="TETAP">Karyawan Tetap</MenuItem>
+                          <MenuItem value="PUTUS">Putus Kontrak</MenuItem>
+                        </Select>
+                      </FormControl>
+
+                      {keputusanManager === "PERPANJANG" && (
+                        <Stack
+                          direction={{
+                            xs: "column",
+                            sm: "row",
+                          }}
+                          spacing={2}
+                        >
+                          <TextField
+                            label="Tanggal Kontrak Awal"
+                            type="date"
+                            value={tanggalKontrakMulai}
+                            onChange={(event) =>
+                              setTanggalKontrakMulai(event.target.value)
+                            }
+                            fullWidth
+                            required
+                            disabled={!canSaveDecision || savingDecision}
+                            InputLabelProps={{ shrink: true }}
+                          />
+
+                          <TextField
+                            label="Tanggal Kontrak Akhir"
+                            type="date"
+                            value={tanggalKontrakSelesai}
+                            onChange={(event) =>
+                              setTanggalKontrakSelesai(event.target.value)
+                            }
+                            fullWidth
+                            required
+                            disabled={!canSaveDecision || savingDecision}
+                            error={
+                              !!tanggalKontrakMulai &&
+                              !!tanggalKontrakSelesai &&
+                              tanggalKontrakMulai > tanggalKontrakSelesai
+                            }
+                            helperText={
+                              tanggalKontrakMulai &&
+                              tanggalKontrakSelesai &&
+                              tanggalKontrakMulai > tanggalKontrakSelesai
+                                ? "Tanggal akhir harus sama atau setelah tanggal awal."
+                                : " "
+                            }
+                            InputLabelProps={{ shrink: true }}
+                          />
+                        </Stack>
+                      )}
+
+                      {canSaveDecision && (
+                        <Button
+                          variant="contained"
+                          onClick={handleSaveDecision}
+                          disabled={
+                            !keputusanManager ||
+                            savingDecision ||
+                            !selected ||
+                            (keputusanManager === "PERPANJANG" &&
+                              (!tanggalKontrakMulai ||
+                                !tanggalKontrakSelesai ||
+                                tanggalKontrakMulai > tanggalKontrakSelesai))
+                          }
+                          startIcon={
+                            savingDecision ? (
+                              <CircularProgress size={18} color="inherit" />
+                            ) : null
+                          }
+                        >
+                          Simpan Keputusan
+                        </Button>
+                      )}
+                    </Stack>
+                  </CardContent>
+                </Card>
+
+                {/* ==========================================
                     DETAIL KRITERIA
                 ========================================== */}
 
@@ -1074,9 +1404,9 @@ export default function HasilPenilaianPage() {
                 ========================================== */}
 
                 <Alert severity="info" variant="outlined">
-                  Dialog ini hanya menampilkan detail penilaian dan hasil
-                  penilaian. Keputusan/rekomendasi operator tidak ditampilkan di
-                  halaman ini.
+                  Keputusan Manager merupakan keputusan akhir perusahaan yang
+                  diambil berdasarkan rekomendasi metode PSI dan pertimbangan
+                  manajerial.
                 </Alert>
               </Stack>
             )}

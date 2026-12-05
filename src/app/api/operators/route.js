@@ -10,6 +10,35 @@ export async function GET() {
       },
     });
 
+    let productionOutput = [];
+    let outputPeriod = null;
+
+    try {
+      const outputResponse = await fetch(
+        "https://obor.trimas-sgi.com/outputProduksi",
+        {
+          method: "GET",
+          cache: "no-store",
+        },
+      );
+
+      if (outputResponse.ok) {
+        const outputResult = await outputResponse.json();
+
+        if (outputResult?.status === true) {
+          productionOutput = Array.isArray(outputResult.data)
+            ? outputResult.data
+            : [];
+          outputPeriod = {
+            bulan: outputResult.bulan,
+            tahun: outputResult.tahun,
+          };
+        }
+      }
+    } catch (outputError) {
+      console.error("GET OUTPUT PRODUKSI ERROR:", outputError);
+    }
+
     function calculateLamaBekerja(tanggalMasuk) {
       if (!tanggalMasuk) {
         return null;
@@ -31,14 +60,14 @@ export async function GET() {
 
     const data = operators.map((operator) => ({
       ...operator,
-
-      // dalam bulan
       MasaBekerja: calculateLamaBekerja(operator.TanggalMasuk),
     }));
 
     return NextResponse.json({
       success: true,
       data,
+      productionOutput,
+      outputPeriod,
       message:
         data.length === 0
           ? "Belum terdapat data operator."
@@ -84,6 +113,16 @@ export async function POST(request) {
         {
           success: false,
           message: "NIK dan nama operator wajib diisi.",
+        },
+        { status: 400 },
+      );
+    }
+
+    if (!Bagian?.trim()) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Bagian wajib dipilih.",
         },
         { status: 400 },
       );
